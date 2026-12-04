@@ -28,6 +28,8 @@ import (
 type Result struct {
 	Organization types.Organization
 	Contacts     []types.Contact
+	// Partial reports that a later query failed, so some results are missing.
+	Partial bool
 }
 
 // EmailProvider resolves a company domain to a set of contactable people.

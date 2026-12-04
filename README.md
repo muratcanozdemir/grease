@@ -94,9 +94,11 @@ a different provider — or a self-hosted contact source — drop in without the
 pipeline noticing. The part that carries the legal and financial weight is
 contained at one swappable seam, not woven through the system.
 
-grease does **not** scrape LinkedIn or anything else. Discovery is a single
-Domain Search call against a paid, consented data source. It is a single-shot
-tool, not a bulk processor: one lookup per run.
+grease does **not** scrape LinkedIn or anything else. Discovery uses Hunter's
+Domain Search, a paid, consented data source. It is not a bulk processor: one
+domain per run, with one query by default. `-limit` above 100 adds pages and
+`-dept-search` adds a department query. Nothing is retried; if a later query
+fails, the results already fetched are shown.
 
 ## The model backend
 
@@ -137,7 +139,7 @@ the template.
 
 | Flag | Meaning |
 |------|---------|
-| `-domain` | Company domain to find contacts at, e.g. `acme.com` (required) |
+| `-domain` | Company domain to find contacts at, e.g. `acme.com` (required unless `-contacts` is given) |
 | `-jd` | Job description: raw text, or an `http(s)` URL to a posting (required) |
 | `-resume` | Path to your résumé, attached to each email (required) |
 | `-resume-text` | Plain-text version of the résumé, used for drafting; required if `-resume` is a PDF or `.docx` |
@@ -145,9 +147,25 @@ the template.
 | `-from` | Your email address, used in the `From` header (required) |
 | `-out` | Directory to write `.eml` files into (default `./grease-out`) |
 | `-llm` | Base URL of the llama.cpp server (default `http://localhost:8080`) |
+| `-limit` | Most contacts to fetch from Hunter (default 10, up to 500; Hunter's Free plan allows 10) |
+| `-dept-search` | Also ask Hunter for the role's department only and list those first; an extra query that may use credits |
+| `-cache-ttl` | How long to reuse a saved Hunter lookup (default `168h`; `0` disables) |
+| `-contacts` | CSV of your own contacts, used instead of Hunter (`-domain` not needed) |
 | `-mock` | Use the mock contact provider — no Hunter key, no network, no credits |
 
-`HUNTER_API_KEY` must be set in your environment unless you pass `-mock`.
+Hunter lookups are saved under your user cache directory (`~/.cache/grease` on
+Linux), readable only by you, because they hold people's contact details.
+Entries older than `-cache-ttl` are deleted on the next lookup; delete the
+directory to remove them sooner.
+
+`HUNTER_API_KEY` must be set in your environment unless you pass `-mock` or
+`-contacts`. A contacts file needs a header row with `email`; `first_name`,
+`last_name`, `position`, `seniority` and `department` are optional:
+
+```
+email,first_name,last_name,position,department
+ada@acme.com,Ada,Lovelace,VP of Engineering,it
+```
 
 ### A note on résumé grounding
 
@@ -208,7 +226,7 @@ surfaces verbatim — failures are loud and immediately diagnosable.
 
 ## Scope boundaries (what this deliberately is not)
 
-- Not a bulk outreach tool. One domain, one run, one lookup.
+- Not a bulk outreach tool. One domain per run.
 - Not a scraper. Consented data source only.
 - Not an email sender. It writes `.eml` files; you send them.
 - Not a PDF parser. Résumés attach as-is; text grounding wants plain text.

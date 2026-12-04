@@ -304,3 +304,10 @@ func TestSelectContacts_RepromptsUntilValid(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestParseFlags_RejectsBadFromAddress(t *testing.T) {
+	_, err := parseFlags([]string{"-domain", "acme.com", "-jd", "x", "-resume", "cv.txt", "-name", "J", "-from", "Jane <j@x.com>"})
+	if err == nil || !strings.Contains(err.Error(), "-from") {
+		t.Errorf("err = %v", err)
+	}
+}

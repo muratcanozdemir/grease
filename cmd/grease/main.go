@@ -58,6 +58,10 @@ type config struct {
 	outDir     string
 	llmURL     string
 	useMock    bool
+	contacts   string // CSV file used instead of a lookup
+	limit      int
+	deptSearch bool
+	cacheTTL   time.Duration
 }
 
 // perStepTimeout bounds each network/model phase of the pipeline. It is
@@ -96,6 +100,17 @@ func run() error {
 	lookupCtx, cancelLookup := context.WithTimeout(context.Background(), perStepTimeout)
 	defer cancelLookup()
 
+	// Preflight: a missing key or a stopped model server should fail now, not
+	// after the work that depends on it.
+	provider, err := buildProvider(cfg)
+	if err != nil {
+		return err
+	}
+	llama := llm.NewLlamaCpp(cfg.llmURL)
+	if err := llama.Ping(lookupCtx); err != nil {
+		return err
+	}
+
 	// 1. Ingest JD.
 	jdText, err := jd.Source(lookupCtx, cfg.jdInput, nil)
 	if err != nil {
@@ -103,7 +118,7 @@ func run() error {
 	}
 
 	// 2. LLM provider (shared by extraction and drafting), behind the interface.
-	var model llm.Completer = llm.NewLlamaCpp(cfg.llmURL)
+	var model llm.Completer = llama
 
 	// 3. Extract (grammar-constrained).
 	fmt.Fprintln(os.Stderr, "· extracting role details from the job description…")
@@ -112,19 +127,23 @@ func run() error {
 		return err
 	}
 	printExtraction(ext)
-
-	// 4. Enrich (Hunter or mock), behind the interface.
-	provider, err := buildProvider(cfg)
-	if err != nil {
-		return err
+	if hunter, ok := provider.(*enrich.HunterProvider); ok && cfg.deptSearch {
+		hunter.Department = ext.Department
 	}
-	fmt.Fprintf(os.Stderr, "· looking up contacts at %s…\n", cfg.domain)
+	provider = withCache(cfg, provider)
+
+	// 4. Enrich, behind the interface.
+	source := cfg.domain
+	if cfg.contacts != "" {
+		source = cfg.contacts
+	}
+	fmt.Fprintf(os.Stderr, "· looking up contacts in %s…\n", source)
 	res, err := provider.FindByDomain(lookupCtx, cfg.domain)
 	if err != nil {
 		return err
 	}
 	if len(res.Contacts) == 0 {
-		return fmt.Errorf("no contacts found for %s", cfg.domain)
+		return fmt.Errorf("no contacts found in %s", source)
 	}
 
 	// 5. Filter (deterministic partition).
@@ -209,7 +228,7 @@ func parseFlags(args []string) (config, error) {
 	var cfg config
 	fs := flag.NewFlagSet("grease", flag.ContinueOnError)
 	showVersion := fs.Bool("version", false, "print version and build information, then exit")
-	fs.StringVar(&cfg.domain, "domain", "", "company domain to find contacts at, e.g. acme.com (required)")
+	fs.StringVar(&cfg.domain, "domain", "", "company domain to find contacts at, e.g. acme.com (required without -contacts)")
 	fs.StringVar(&cfg.jdInput, "jd", "", "job description: raw text, or an http(s) URL to a posting (required)")
 	fs.StringVar(&cfg.resumePath, "resume", "", "path to your resume file, attached to each email (required)")
 	fs.StringVar(&cfg.resumeText, "resume-text", "", "plain-text version of your resume, used to draft; needed when -resume is a PDF or docx")
@@ -218,6 +237,10 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&cfg.outDir, "out", "./grease-out", "directory to write .eml files into")
 	fs.StringVar(&cfg.llmURL, "llm", "http://localhost:8080", "base URL of the llama.cpp server")
 	fs.BoolVar(&cfg.useMock, "mock", false, "use the mock contact provider (no Hunter key, no network, no credits)")
+	fs.IntVar(&cfg.limit, "limit", 10, "most contacts to fetch from Hunter (1-500; its Free plan allows 10)")
+	fs.BoolVar(&cfg.deptSearch, "dept-search", false, "also ask Hunter for the role's department only; an extra query that may use credits")
+	fs.DurationVar(&cfg.cacheTTL, "cache-ttl", 7*24*time.Hour, "how long to reuse a saved Hunter lookup; 0 disables saving and reuse")
+	fs.StringVar(&cfg.contacts, "contacts", "", "CSV file of your own contacts, used instead of Hunter; -domain is then not needed")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
@@ -228,8 +251,15 @@ func parseFlags(args []string) (config, error) {
 		return cfg, errVersionRequested
 	}
 
+	if cfg.limit < 1 || cfg.limit > 500 {
+		return cfg, fmt.Errorf("-limit must be between 1 and 500, got %d", cfg.limit)
+	}
+
 	var missing []string
-	if cfg.domain == "" {
+	if cfg.contacts != "" && cfg.useMock {
+		return cfg, errors.New("-contacts and -mock cannot be combined")
+	}
+	if cfg.domain == "" && cfg.contacts == "" {
 		missing = append(missing, "-domain")
 	}
 	if cfg.jdInput == "" {
@@ -247,15 +277,57 @@ func parseFlags(args []string) (config, error) {
 	if len(missing) > 0 {
 		return cfg, fmt.Errorf("missing required flags: %s\n\nrun with -h for usage", strings.Join(missing, ", "))
 	}
+	if err := emit.CheckAddress("-from", cfg.senderAddr); err != nil {
+		return cfg, err
+	}
 	return cfg, nil
 }
 
 func buildProvider(cfg config) (enrich.EmailProvider, error) {
+	if cfg.contacts != "" {
+		f, err := os.Open(cfg.contacts)
+		if err != nil {
+			return nil, fmt.Errorf("reading contacts: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		res, err := enrich.ReadCSV(f)
+		if err != nil {
+			return nil, err
+		}
+		return enrich.StaticProvider{Result: res}, nil
+	}
 	if cfg.useMock {
 		fmt.Fprintln(os.Stderr, "· using mock contact provider (no Hunter calls)")
 		return &enrich.MockProvider{Result: enrich.SampleResult(cfg.domain)}, nil
 	}
-	return enrich.NewHunterFromEnv()
+	hunter, err := enrich.NewHunterFromEnv()
+	if err != nil {
+		return nil, err // not a typed nil inside the interface
+	}
+	hunter.Limit = cfg.limit
+	hunter.Warn = func(msg string) { fmt.Fprintln(os.Stderr, "  "+sanitizeForTerminal(msg)) }
+	return hunter, nil
+}
+
+// withCache wraps Hunter lookups in the on-disk cache. Other providers cost
+// nothing and are returned unchanged.
+func withCache(cfg config, p enrich.EmailProvider) enrich.EmailProvider {
+	hunter, ok := p.(*enrich.HunterProvider)
+	if !ok || cfg.cacheTTL <= 0 {
+		return p
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "  lookups will not be saved:", err)
+		return p
+	}
+	return &enrich.CachingProvider{
+		Next:    hunter,
+		Dir:     filepath.Join(dir, "grease"),
+		TTL:     cfg.cacheTTL,
+		Variant: fmt.Sprintf("limit=%d department=%s", hunter.Limit, hunter.Department),
+		Notify:  func(msg string) { fmt.Fprintln(os.Stderr, "  "+sanitizeForTerminal(msg)) },
+	}
 }
 
 func printExtraction(ext types.Extraction) {

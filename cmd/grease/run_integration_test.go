@@ -20,6 +20,9 @@ import (
 func fakeLlamaCppServer(t *testing.T, failFor ...string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			return
+		}
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
 		if err := json.Unmarshal(raw, &body); err != nil {
@@ -147,4 +150,36 @@ func runMock(t *testing.T, llmURL string) (string, error) {
 	_ = w.Close()
 
 	return outDir, run()
+}
+
+func TestRun_ContactsFileNeedsNoDomainOrHunter(t *testing.T) {
+	llmSrv := fakeLlamaCppServer(t)
+	defer llmSrv.Close()
+	t.Setenv("HUNTER_API_KEY", "")
+
+	dir := t.TempDir()
+	resume, contacts, out := filepath.Join(dir, "cv.txt"), filepath.Join(dir, "c.csv"), filepath.Join(dir, "out")
+	for path, body := range map[string]string{resume: "Go engineer", contacts: "email,first_name,department\nzed@x.com,Zed,it\n"} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldArgs, oldStdin := os.Args, os.Stdin
+	defer func() { os.Args, os.Stdin = oldArgs, oldStdin }()
+	os.Args = []string{"grease", "-contacts", contacts, "-jd", "Platform Engineer", "-resume", resume,
+		"-name", "J", "-from", "j@x.com", "-out", out, "-llm", llmSrv.URL}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdin = r
+	_, _ = w.WriteString("a\n")
+	_ = w.Close()
+
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "zed.eml")); err != nil {
+		t.Error(err)
+	}
 }
