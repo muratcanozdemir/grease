@@ -141,21 +141,18 @@ func run() error {
 		return nil
 	}
 
-	// Phase B: draft + emit, per chosen contact. A fresh timeout budget, since
-	// however long the user spent choosing has no bearing on how long the
-	// drafting calls should be allowed to take.
-	draftCtx, cancelDraft := context.WithTimeout(context.Background(), perStepTimeout)
-	defer cancelDraft()
-
-	// 7. Draft + 8. Emit, per chosen contact.
+	// Phase B: draft + emit, per chosen contact. Each gets its own timeout, and
+	// one failure does not stop the rest.
 	if err := os.MkdirAll(cfg.outDir, 0o700); err != nil {
 		return fmt.Errorf("creating output dir: %w", err)
 	}
 	drafter := draft.New(model)
 	resumeFilename := filepath.Base(cfg.resumePath)
 
-	for i, c := range chosen {
-		fmt.Fprintf(os.Stderr, "· drafting email %d/%d to %s…\n", i+1, len(chosen), contactLabel(c))
+	writeDraft := func(c types.Contact) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), perStepTimeout)
+		defer cancel()
+
 		in := draft.Input{
 			Extraction: ext,
 			Org:        res.Organization,
@@ -163,11 +160,10 @@ func run() error {
 			ResumeText: resumeText,
 			SenderName: cfg.senderName,
 		}
-		body, err := drafter.Draft(draftCtx, in)
+		body, err := drafter.Draft(ctx, in)
 		if err != nil {
-			return fmt.Errorf("drafting for %s: %w", sanitizeForTerminal(c.Email), err)
+			return "", fmt.Errorf("drafting: %w", err)
 		}
-
 		eml, err := emit.Build(emit.Email{
 			FromName:       cfg.senderName,
 			FromAddress:    cfg.senderAddr,
@@ -180,17 +176,27 @@ func run() error {
 			ResumeBytes:    resumeBytes,
 		})
 		if err != nil {
-			return fmt.Errorf("building eml for %s: %w", sanitizeForTerminal(c.Email), err)
+			return "", fmt.Errorf("building eml: %w", err)
 		}
+		return writeNewEml(cfg.outDir, emlBaseName(c), eml)
+	}
 
-		outPath, err := writeNewEml(cfg.outDir, emlBaseName(c), eml)
+	failed := 0
+	for i, c := range chosen {
+		fmt.Fprintf(os.Stderr, "· drafting email %d/%d to %s…\n", i+1, len(chosen), contactLabel(c))
+		outPath, err := writeDraft(c)
 		if err != nil {
-			return fmt.Errorf("writing draft for %s: %w", sanitizeForTerminal(c.Email), err)
+			failed++
+			fmt.Fprintf(os.Stderr, "  failed for %s: %s\n", sanitizeForTerminal(c.Email), sanitizeForTerminal(err.Error()))
+			continue
 		}
 		fmt.Printf("  wrote %s\n", outPath)
 	}
 
-	fmt.Fprintf(os.Stderr, "\nDone. %d .eml file(s) in %s — open them in your mail client to review and send.\n", len(chosen), cfg.outDir)
+	fmt.Fprintf(os.Stderr, "\nDone. %d .eml file(s) in %s — open them in your mail client to review and send.\n", len(chosen)-failed, cfg.outDir)
+	if failed > 0 {
+		return fmt.Errorf("%d of %d drafts failed", failed, len(chosen))
+	}
 	return nil
 }
 
@@ -287,18 +293,35 @@ func selectContacts(r io.Reader, ordered []types.Contact, matchedCount int, dept
 		fmt.Printf("  [%d] %s\n", i+1, contactLine(c))
 	}
 	fmt.Println()
-	fmt.Print("Select contacts to email (comma-separated numbers, 'a' for all matched, or blank to cancel): ")
 
+	// A bad answer re-prompts: exiting here would throw away a paid lookup.
 	reader := bufio.NewReader(r)
-	line, err := reader.ReadString('\n')
-	if err != nil && line == "" {
-		return nil, fmt.Errorf("reading selection: %w", err)
+	for {
+		fmt.Print("Select contacts to email (comma-separated numbers, 'a' for all matched, or blank to cancel): ")
+		line, readErr := reader.ReadString('\n')
+		if readErr != nil && line == "" {
+			return nil, fmt.Errorf("reading selection: %w", readErr)
+		}
+		chosen, err := parseSelection(strings.TrimSpace(line), ordered, matchedCount)
+		if err == nil {
+			return chosen, nil
+		}
+		if readErr != nil {
+			return nil, err // input is exhausted; nothing left to ask
+		}
+		fmt.Println(sanitizeForTerminal(err.Error()))
 	}
-	line = strings.TrimSpace(line)
+}
+
+// parseSelection turns one answer into contacts. A blank line selects nobody.
+func parseSelection(line string, ordered []types.Contact, matchedCount int) ([]types.Contact, error) {
 	if line == "" {
 		return nil, nil
 	}
 	if line == "a" || line == "A" {
+		if matchedCount == 0 {
+			return nil, errors.New("no contacts matched the department; choose by number")
+		}
 		return ordered[:matchedCount], nil
 	}
 
