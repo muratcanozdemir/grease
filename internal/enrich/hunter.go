@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,9 +32,9 @@ const hunterBaseURL = "https://api.hunter.io/v2/domain-search"
 // grease's "who works here" question. Email Finder (name -> address) is a
 // different question grease does not ask, so it is not wired.
 //
-// grease makes ONE call per run; it is not a bulk processor. That shapes the
-// error handling: a 429 from a single call is an account-level rate limit, and
-// the correct response is to tell the user, not to retry. Retrying inside the
+// grease makes a few calls per run at most; it is not a bulk processor. That
+// shapes the error handling: a usage or rate limit is account-level, and the
+// correct response is to tell the user, not to retry. Retrying inside the
 // tool is the un-throttled-retry pattern Hunter explicitly warns leads to key
 // suspension — and it is the agent-loop pattern grease rejects on principle. So
 // every failure here is surfaced, not swallowed or worked around.
@@ -41,6 +42,14 @@ type HunterProvider struct {
 	APIKey  string
 	BaseURL string
 	HTTP    *http.Client
+	// Limit is the most contacts to fetch from the general search, paged in
+	// requests of up to 100. Zero means Hunter's default of one page of 10.
+	Limit int
+	// Department, if set, adds a search for that department only, listed
+	// first. It is a separate query and may use credits.
+	Department types.Department
+	// Warn, if set, is told when results are partial.
+	Warn func(string)
 }
 
 // NewHunterFromEnv constructs a provider with the key from the environment.
@@ -87,8 +96,62 @@ type hunterError struct {
 	Details string `json:"details"`
 }
 
-// FindByDomain implements EmailProvider against Hunter Domain Search.
+const (
+	defaultLimit = 10
+	maxPageSize  = 100
+)
+
+// FindByDomain implements EmailProvider against Hunter Domain Search. With
+// Department set, contacts from that department come first, followed by the
+// general results; duplicates are dropped.
 func (h *HunterProvider) FindByDomain(ctx context.Context, domain string) (Result, error) {
+	limit := h.Limit
+	if limit <= 0 {
+		limit = defaultLimit
+	}
+
+	var out Result
+	seen := map[string]bool{}
+	depts := []types.Department{""}
+	if h.Department != "" && h.Department != types.DeptUnknown {
+		depts = []types.Department{h.Department, ""}
+	}
+	fetched := false
+	for _, dept := range depts {
+		for offset := 0; offset < limit; {
+			size := min(limit-offset, maxPageSize)
+			page, err := h.search(ctx, domain, dept, size, offset)
+			if err != nil {
+				if !fetched {
+					return Result{}, err
+				}
+				// Keep what was already paid for; nothing is retried.
+				if h.Warn != nil {
+					h.Warn(fmt.Sprintf("showing partial results: %v", err))
+				}
+				return out, nil
+			}
+			fetched = true
+			if out.Organization == (types.Organization{}) {
+				out.Organization = page.Organization
+			}
+			for _, c := range page.Contacts {
+				if key := strings.ToLower(c.Email); !seen[key] {
+					seen[key] = true
+					out.Contacts = append(out.Contacts, c)
+				}
+			}
+			if len(page.Contacts) < size {
+				break
+			}
+			offset += size
+		}
+	}
+	return out, nil
+}
+
+// search makes one Domain Search request.
+func (h *HunterProvider) search(ctx context.Context, domain string, dept types.Department, limit, offset int) (Result, error) {
 	domain = strings.TrimSpace(domain)
 	if domain == "" {
 		return Result{}, fmt.Errorf("enrich: empty domain")
@@ -103,6 +166,13 @@ func (h *HunterProvider) FindByDomain(ctx context.Context, domain string) (Resul
 
 	q := url.Values{}
 	q.Set("domain", domain)
+	q.Set("limit", strconv.Itoa(limit))
+	if offset > 0 {
+		q.Set("offset", strconv.Itoa(offset))
+	}
+	if dept != "" {
+		q.Set("department", string(dept))
+	}
 	reqURL := base + "?" + q.Encode()
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
@@ -137,11 +207,11 @@ func (h *HunterProvider) FindByDomain(ctx context.Context, domain string) (Resul
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
 		return Result{}, fmt.Errorf("enrich: Hunter rejected the API key (401); check that %s holds a valid key — %s", EnvAPIKey, hunterDetail(raw))
+	case http.StatusForbidden:
+		// Hunter documents 403, not 429, for the request rate limit.
+		return Result{}, fmt.Errorf("enrich: Hunter refused the request (403), which it uses for rate limiting; wait before retrying (grease does not auto-retry) — %s", hunterDetail(raw))
 	case http.StatusTooManyRequests:
-		// One call hit the rate limit: an account-level throttle. grease does
-		// not retry (single-shot tool, and retrying is the suspension-risk
-		// antipattern). Surface it and let the user decide.
-		return Result{}, fmt.Errorf("enrich: Hunter rate limit hit (429); the key is throttled at the account level — wait before retrying (grease does not auto-retry)")
+		return Result{}, fmt.Errorf("enrich: Hunter usage limit reached (429); check your plan's remaining credits (grease does not auto-retry) — %s", hunterDetail(raw))
 	}
 
 	var parsed hunterResponse

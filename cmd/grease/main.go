@@ -58,6 +58,8 @@ type config struct {
 	outDir     string
 	llmURL     string
 	useMock    bool
+	limit      int
+	deptSearch bool
 }
 
 // perStepTimeout bounds each network/model phase of the pipeline. It is
@@ -123,6 +125,9 @@ func run() error {
 		return err
 	}
 	printExtraction(ext)
+	if hunter, ok := provider.(*enrich.HunterProvider); ok && cfg.deptSearch {
+		hunter.Department = ext.Department
+	}
 
 	// 4. Enrich, behind the interface.
 	fmt.Fprintf(os.Stderr, "· looking up contacts at %s…\n", cfg.domain)
@@ -225,6 +230,8 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&cfg.outDir, "out", "./grease-out", "directory to write .eml files into")
 	fs.StringVar(&cfg.llmURL, "llm", "http://localhost:8080", "base URL of the llama.cpp server")
 	fs.BoolVar(&cfg.useMock, "mock", false, "use the mock contact provider (no Hunter key, no network, no credits)")
+	fs.IntVar(&cfg.limit, "limit", 10, "most contacts to fetch from Hunter (1-500; its Free plan allows 10)")
+	fs.BoolVar(&cfg.deptSearch, "dept-search", false, "also ask Hunter for the role's department only; an extra query that may use credits")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
@@ -233,6 +240,10 @@ func parseFlags(args []string) (config, error) {
 	// otherwise-required flags.
 	if *showVersion {
 		return cfg, errVersionRequested
+	}
+
+	if cfg.limit < 1 || cfg.limit > 500 {
+		return cfg, fmt.Errorf("-limit must be between 1 and 500, got %d", cfg.limit)
 	}
 
 	var missing []string
@@ -265,7 +276,13 @@ func buildProvider(cfg config) (enrich.EmailProvider, error) {
 		fmt.Fprintln(os.Stderr, "· using mock contact provider (no Hunter calls)")
 		return &enrich.MockProvider{Result: enrich.SampleResult(cfg.domain)}, nil
 	}
-	return enrich.NewHunterFromEnv()
+	hunter, err := enrich.NewHunterFromEnv()
+	if err != nil {
+		return nil, err // not a typed nil inside the interface
+	}
+	hunter.Limit = cfg.limit
+	hunter.Warn = func(msg string) { fmt.Fprintln(os.Stderr, "  "+sanitizeForTerminal(msg)) }
+	return hunter, nil
 }
 
 func printExtraction(ext types.Extraction) {

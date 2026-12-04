@@ -94,9 +94,11 @@ a different provider — or a self-hosted contact source — drop in without the
 pipeline noticing. The part that carries the legal and financial weight is
 contained at one swappable seam, not woven through the system.
 
-grease does **not** scrape LinkedIn or anything else. Discovery is a single
-Domain Search call against a paid, consented data source. It is a single-shot
-tool, not a bulk processor: one lookup per run.
+grease does **not** scrape LinkedIn or anything else. Discovery uses Hunter's
+Domain Search, a paid, consented data source. It is not a bulk processor: one
+domain per run, with one query by default. `-limit` above 100 adds pages and
+`-dept-search` adds a department query. Nothing is retried; if a later query
+fails, the results already fetched are shown.
 
 ## The model backend
 
@@ -145,6 +147,8 @@ the template.
 | `-from` | Your email address, used in the `From` header (required) |
 | `-out` | Directory to write `.eml` files into (default `./grease-out`) |
 | `-llm` | Base URL of the llama.cpp server (default `http://localhost:8080`) |
+| `-limit` | Most contacts to fetch from Hunter (default 10, up to 500; Hunter's Free plan allows 10) |
+| `-dept-search` | Also ask Hunter for the role's department only and list those first; an extra query that may use credits |
 | `-mock` | Use the mock contact provider — no Hunter key, no network, no credits |
 
 `HUNTER_API_KEY` must be set in your environment unless you pass `-mock`.
@@ -208,7 +212,7 @@ surfaces verbatim — failures are loud and immediately diagnosable.
 
 ## Scope boundaries (what this deliberately is not)
 
-- Not a bulk outreach tool. One domain, one run, one lookup.
+- Not a bulk outreach tool. One domain per run.
 - Not a scraper. Consented data source only.
 - Not an email sender. It writes `.eml` files; you send them.
 - Not a PDF parser. Résumés attach as-is; text grounding wants plain text.
