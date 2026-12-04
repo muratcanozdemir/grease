@@ -23,7 +23,7 @@ func (f *fakeCompleter) Complete(_ context.Context, req llm.Request) (string, er
 	return f.reply, f.err
 }
 
-func (f *fakeCompleter) CompleteConstrained(_ context.Context, _ llm.Request, grammar string) (string, error) {
+func (f *fakeCompleter) CompleteConstrained(_ context.Context, _ llm.Request, _ string) (string, error) {
 	f.constrainedCalled = true
 	return "", nil
 }
