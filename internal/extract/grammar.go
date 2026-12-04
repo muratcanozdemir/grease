@@ -29,26 +29,28 @@ import (
 func Grammar() string {
 	var depts []string
 	for _, d := range types.AllDepartments {
-		// Each department becomes a quoted literal alternative. The values are
-		// known-safe (lowercase ascii, no quotes or backslashes), so no escaping
-		// is needed, but quote them explicitly for the GBNF string literal.
-		depts = append(depts, fmt.Sprintf("%q", string(d)))
+		// The literal includes the JSON quotes: a GBNF "it" would emit a bare
+		// it. Values are lowercase ASCII, so nothing else needs escaping.
+		depts = append(depts, fmt.Sprintf(`"\"%s\""`, d))
 	}
 	departmentRule := strings.Join(depts, " | ")
 
 	// GBNF. Notes:
+	//   - a newline ends a rule unless it is inside parentheses.
 	//   - `root` fixes field order and the object structure.
 	//   - `string` is the standard JSON string production.
 	//   - `strarray` is a possibly-empty array of strings.
 	//   - `ws` allows insignificant whitespace.
 	//   - `department` is the enum alternation, the load-bearing constraint.
-	return `root   ::= "{" ws
+	return `root   ::= (
+  "{" ws
   "\"company\":" ws string ws "," ws
   "\"role\":" ws string ws "," ws
   "\"tech_stack\":" ws strarray ws "," ws
   "\"seniority\":" ws string ws "," ws
   "\"department\":" ws department ws
   "}" ws
+)
 
 department ::= ` + departmentRule + `
 
