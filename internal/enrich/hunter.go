@@ -103,13 +103,17 @@ func (h *HunterProvider) FindByDomain(ctx context.Context, domain string) (Resul
 
 	q := url.Values{}
 	q.Set("domain", domain)
-	q.Set("api_key", h.APIKey)
 	reqURL := base + "?" + q.Encode()
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return Result{}, fmt.Errorf("enrich: build request: %w", err)
 	}
+
+	// A header, not a query parameter: transport errors quote the full URL.
+	// Authorization specifically, because net/http drops it on a redirect to
+	// another domain.
+	httpReq.Header.Set("Authorization", "Bearer "+h.APIKey)
 
 	client := h.HTTP
 	if client == nil {

@@ -163,7 +163,7 @@ func run() error {
 		}
 		body, err := drafter.Draft(draftCtx, in)
 		if err != nil {
-			return fmt.Errorf("drafting for %s: %w", c.Email, err)
+			return fmt.Errorf("drafting for %s: %w", sanitizeForTerminal(c.Email), err)
 		}
 
 		eml, err := emit.Build(emit.Email{
@@ -178,7 +178,7 @@ func run() error {
 			ResumeBytes:    resumeBytes,
 		})
 		if err != nil {
-			return fmt.Errorf("building eml for %s: %w", c.Email, err)
+			return fmt.Errorf("building eml for %s: %w", sanitizeForTerminal(c.Email), err)
 		}
 
 		outPath := filepath.Join(cfg.outDir, uniqueEmlFilename(c, usedNames))
@@ -331,7 +331,7 @@ func contactLine(c types.Contact) string {
 	if c.Position != "" {
 		parts = append(parts, sanitizeForTerminal(c.Position))
 	}
-	parts = append(parts, c.Email)
+	parts = append(parts, sanitizeForTerminal(c.Email))
 	if c.Department != "" && c.Department != types.DeptUnknown {
 		parts = append(parts, fmt.Sprintf("[%s]", sanitizeForTerminal(string(c.Department))))
 	}
@@ -353,7 +353,7 @@ func sanitizeForTerminal(s string) string {
 		if r == '\t' {
 			return ' '
 		}
-		if r < 0x20 || r == 0x7f {
+		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
 			return -1
 		}
 		return r
@@ -362,9 +362,9 @@ func sanitizeForTerminal(s string) string {
 
 func contactLabel(c types.Contact) string {
 	if n := c.FullName(); n != "" {
-		return n
+		return sanitizeForTerminal(n)
 	}
-	return c.Email
+	return sanitizeForTerminal(c.Email)
 }
 
 // emlBaseName derives a filesystem-safe base name (no extension) from a

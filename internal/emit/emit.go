@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"mime"
 	"mime/multipart"
+	"net/mail"
 	"net/textproto"
 	"path/filepath"
 	"strings"
@@ -52,17 +53,15 @@ func Build(e Email) ([]byte, error) {
 	if strings.TrimSpace(e.Body) == "" {
 		return nil, fmt.Errorf("emit: empty body")
 	}
-	// Header values are otherwise safe: Subject and the From/To display names go
-	// through mime.QEncoding, which escapes control bytes as part of encoding
-	// non-ASCII. The raw addresses do not pass through an encoder anywhere, so
-	// they are the one place a CRLF could smuggle extra headers (e.g. a bcc)
-	// into the message — checked explicitly here rather than trusted from an
-	// external source (the recipient address in particular comes from the
-	// enrichment provider, not from grease itself).
-	if err := checkHeaderSafe("From address", e.FromAddress); err != nil {
-		return nil, err
+	// Display names are quoted or encoded by formatAddress and the subject by
+	// mime.QEncoding. Addresses are written as-is, and the recipient's comes
+	// from the enrichment provider, so each must be exactly one bare address.
+	if e.FromAddress != "" {
+		if err := checkAddress("From address", e.FromAddress); err != nil {
+			return nil, err
+		}
 	}
-	if err := checkHeaderSafe("To address", e.ToAddress); err != nil {
+	if err := checkAddress("To address", e.ToAddress); err != nil {
 		return nil, err
 	}
 
@@ -135,13 +134,12 @@ func Build(e Email) ([]byte, error) {
 	return append(hdr.Bytes(), buf.Bytes()...), nil
 }
 
-// checkHeaderSafe rejects a raw header value (one that will not pass through
-// an encoder before being written) that contains a CR or LF. Either would let
-// the value break out of its header line and inject arbitrary additional
-// headers into the message.
-func checkHeaderSafe(field, value string) error {
-	if strings.ContainsAny(value, "\r\n") {
-		return fmt.Errorf("emit: %s contains a line break, which would inject headers into the message", field)
+// checkAddress rejects anything but a single bare address: a line break would
+// inject headers, and a comma or angle brackets would change the recipients.
+func checkAddress(field, value string) error {
+	parsed, err := mail.ParseAddress("<" + value + ">")
+	if err != nil || parsed.Address != value || strings.ContainsAny(value, "\r\n") {
+		return fmt.Errorf("emit: %s %q is not a single valid email address", field, value)
 	}
 	return nil
 }
@@ -153,13 +151,13 @@ func writeHeader(b *bytes.Buffer, key, value string) {
 	b.WriteString("\r\n")
 }
 
-// formatAddress renders a "Display Name <addr>" header value, encoding the
-// display name if it contains non-ASCII.
+// formatAddress renders a "Display Name" <addr> header value, quoting or
+// encoding the display name as RFC 5322 requires.
 func formatAddress(name, addr string) string {
 	if name == "" {
 		return addr
 	}
-	return fmt.Sprintf("%s <%s>", mime.QEncoding.Encode("utf-8", name), addr)
+	return (&mail.Address{Name: name, Address: addr}).String()
 }
 
 // deterministicBoundary derives a stable boundary from the message content so
