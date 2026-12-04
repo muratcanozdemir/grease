@@ -213,4 +213,3 @@ surfaces verbatim — failures are loud and immediately diagnosable.
 - Not an email sender. It writes `.eml` files; you send them.
 - Not a PDF parser. Résumés attach as-is; text grounding wants plain text.
 - Not provider-agnostic out of the box. The seams allow it; the defaults are local.
-```
