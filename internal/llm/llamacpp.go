@@ -125,7 +125,7 @@ func (l *LlamaCpp) do(ctx context.Context, req Request, grammar string) (string,
 	if err != nil {
 		return "", fmt.Errorf("llamacpp: request to %s: %w", url, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -167,10 +167,10 @@ func (l *LlamaCpp) do(ctx context.Context, req Request, grammar string) (string,
 
 // snippet bounds an arbitrary response body for inclusion in an error.
 func snippet(b []byte) string {
-	const max = 300
+	const limit = 300
 	s := strings.TrimSpace(string(b))
-	if len(s) > max {
-		return s[:max] + "…"
+	if len(s) > limit {
+		return s[:limit] + "…"
 	}
 	return s
 }

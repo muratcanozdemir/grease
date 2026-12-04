@@ -14,7 +14,7 @@ import (
 	"runtime"
 )
 
-// These are overridden at build time. See the release workflow's ldflags.
+// These are overridden at build time. See the ldflags in .goreleaser.yaml.
 var (
 	// Version is the release tag, e.g. "v1.2.0", or "dev" for an unstamped build.
 	Version = "dev"

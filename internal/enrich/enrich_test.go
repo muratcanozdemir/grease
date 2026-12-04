@@ -114,7 +114,7 @@ func TestFindByDomain_401IsActionable(t *testing.T) {
 
 func TestFindByDomain_429DoesNotRetryAndExplains(t *testing.T) {
 	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = io.WriteString(w, `{"errors":[{"id":"too_many_requests","code":429,"details":"rate limited"}]}`)

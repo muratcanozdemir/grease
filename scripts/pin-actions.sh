@@ -26,9 +26,9 @@ set -euo pipefail
 declare -A ACTIONS=(
   ["actions/checkout"]="v4.2.2"
   ["actions/setup-go"]="v5.5.0"
-  ["actions/upload-artifact"]="v4.6.2"
-  ["actions/download-artifact"]="v4.3.0"
-  ["softprops/action-gh-release"]="v2.2.2"
+  ["goreleaser/goreleaser-action"]="v7.3.0"
+  ["googleapis/release-please-action"]="v5.0.0"
+  ["golangci/golangci-lint-action"]="v9.3.0"
 )
 
 auth_header=()
