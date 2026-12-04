@@ -29,6 +29,8 @@ declare -A ACTIONS=(
   ["goreleaser/goreleaser-action"]="v7.3.0"
   ["googleapis/release-please-action"]="v5.0.0"
   ["golangci/golangci-lint-action"]="v9.3.0"
+  ["actions/upload-pages-artifact"]="v5.0.0"
+  ["actions/deploy-pages"]="v5.0.1"
 )
 
 auth_header=()

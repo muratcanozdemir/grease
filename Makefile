@@ -51,6 +51,10 @@ fix-check:
 lint:
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
 
+.PHONY: docs
+docs:
+	go run ./tools/docgen -out site
+
 .PHONY: test
 test:
 	go test -race -count=1 -coverprofile=coverage.out ./...

@@ -1,0 +1,8 @@
+Jane Doe, Platform Engineer
+
+Experience
+- 2021-2026, Examplecorp: ran 12 Kubernetes clusters, wrote Go operators, cut
+  deploy time from 40 to 8 minutes.
+- 2018-2021, Sample Ltd: Linux administration, Terraform, CI pipelines.
+
+Skills: Go, Kubernetes, Terraform, Prometheus, PostgreSQL.

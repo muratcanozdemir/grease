@@ -1,0 +1,4 @@
+Acme Payments is hiring a Senior Platform Engineer. You will build our internal
+developer platform on Kubernetes, write tooling in Go, manage infrastructure
+with Terraform and improve observability with Prometheus. 5+ years of
+experience required.

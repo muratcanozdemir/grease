@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · grease documentation</title>
+<style>
+:root{color-scheme:light dark;--fg:#202224;--bg:#fff;--code:#f4f4f5;--link:#007d9c;--line:#dadce0}
+@media(prefers-color-scheme:dark){:root{--fg:#e8e8e8;--bg:#1b1c1e;--code:#26272a;--link:#50b7e0;--line:#3c3d40}}
+body{font:16px/1.55 system-ui,sans-serif;color:var(--fg);background:var(--bg);max-width:56rem;margin:0 auto;padding:1rem}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+nav{border-bottom:1px solid var(--line);padding-bottom:.6rem}nav a{margin-right:1rem}
+pre{background:var(--code);padding:.8rem;border-radius:6px;overflow-x:auto;font-size:.875rem}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.4rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
+h3,h4{margin-top:2rem}
+</style>
+</head>
+<body>
+<nav><a href="index.html">grease</a><a href="examples.html">Examples</a><a href="https://github.com/muratcanozdemir/grease">Source</a></nav>
+{{define "decl"}}<pre>{{.Code}}</pre>{{.Doc}}{{end}}
+{{with .Package}}
+<h1>{{if eq .Name "main"}}Command {{.Dir}}{{else}}Package {{.Name}}{{end}}</h1>
+{{if ne .Name "main"}}<pre>import "{{.ImportPath}}"</pre>{{end}}
+<h2 id="overview">Overview</h2>
+{{.Doc}}
+{{if ne .Name "main"}}
+<h2 id="index">Index</h2>
+<ul>
+{{range .Funcs}}<li><a href="#{{.Name}}">func {{.Name}}</a></li>{{end}}
+{{range $t := .Types}}<li><a href="#{{.Name}}">type {{.Name}}</a>
+<ul>{{range .Funcs}}<li><a href="#{{.Name}}">func {{.Name}}</a></li>{{end}}{{range .Methods}}<li><a href="#{{$t.Name}}.{{.Name}}">method {{.Name}}</a></li>{{end}}</ul></li>{{end}}
+</ul>
+{{if .Consts}}<h2>Constants</h2>{{range .Consts}}{{template "decl" .}}{{end}}{{end}}
+{{if .Vars}}<h2>Variables</h2>{{range .Vars}}{{template "decl" .}}{{end}}{{end}}
+{{if .Funcs}}<h2>Functions</h2>{{range .Funcs}}<h3 id="{{.Name}}">func {{.Name}}</h3>{{template "decl" .}}{{end}}{{end}}
+{{if .Types}}<h2>Types</h2>{{range $t := .Types}}
+<h3 id="{{.Name}}">type {{.Name}}</h3>
+<pre>{{.Code}}</pre>{{.Doc}}
+{{range .Consts}}{{template "decl" .}}{{end}}
+{{range .Vars}}{{template "decl" .}}{{end}}
+{{range .Funcs}}<h4 id="{{.Name}}">func {{.Name}}</h4>{{template "decl" .}}{{end}}
+{{range .Methods}}<h4 id="{{$t.Name}}.{{.Name}}">method {{.Name}}</h4>{{template "decl" .}}{{end}}
+{{end}}{{end}}
+{{end}}
+{{end}}
+{{if .Packages}}
+<h1>grease</h1>
+<p>grease writes <code>.eml</code> drafts from a company domain, a job posting and a résumé. You review and send them yourself.</p>
+<p>Start with the <a href="cmd-grease.html">command documentation</a> and the <a href="examples.html">examples</a>. The packages under <code>internal/</code> are documented for readers of the code; other modules cannot import them.</p>
+<h2>Packages</h2>
+<table><tr><th>Path</th><th>Synopsis</th></tr>
+{{range .Packages}}<tr><td><a href="{{.File}}">{{.Dir}}</a></td><td>{{.Synopsis}}</td></tr>{{end}}
+</table>
+{{end}}
+{{if .Examples}}
+<h1>Examples</h1>
+<p>All data is made up. Run the scripts from the repository root with a llama.cpp server running.</p>
+{{range .Examples}}<h2 id="{{.Name}}">{{.Name}}</h2><pre>{{.Content}}</pre>{{end}}
+{{end}}
+</body>
+</html>
