@@ -134,7 +134,7 @@ func Build(e Email) ([]byte, error) {
 	return append(hdr.Bytes(), buf.Bytes()...), nil
 }
 
-// checkAddress rejects anything but a single bare address: a line break would
+// CheckAddress rejects anything but a single bare address: a line break would
 // inject headers, and a comma or angle brackets would change the recipients.
 func CheckAddress(field, value string) error {
 	parsed, err := mail.ParseAddress("<" + value + ">")

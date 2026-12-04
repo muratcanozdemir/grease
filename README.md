@@ -11,29 +11,19 @@ code does everything else.
 
 ## Quick start
 
-You need Go (the version in `go.mod`) and a llama.cpp server. With Docker:
+You need Go (the version in `go.mod`) and a llama.cpp server. With Docker, from
+the repository root:
 
 ```
-docker run -p 127.0.0.1:8080:8080 -v ~/.cache/llama.cpp:/models -e LLAMA_CACHE=/models \
-  ghcr.io/ggml-org/llama.cpp:server \
-  -hf Qwen/Qwen2.5-7B-Instruct-GGUF:Q4_K_M --host 0.0.0.0 --port 8080
+docs/examples/llama-server.sh    # first start downloads about 4.7 GB
+docs/examples/quickstart.sh      # in another terminal
 ```
 
-The first start downloads about 4.7 GB. Then, in another terminal:
+The quick start uses made-up contacts, so you need no Hunter account. For real
+contacts, export `HUNTER_API_KEY`, drop `-mock` and pass your own `-domain`,
+`-jd` and `-resume`. See [docs/examples](docs/examples/README.md) for more.
 
-```
-go build -o grease ./cmd/grease
-./grease -mock \
-  -domain acme.com \
-  -jd "https://boards.example.com/acme/senior-platform-engineer" \
-  -resume ./jane-cv.pdf \
-  -name "Jane Doe" \
-  -from jane@example.com
-```
-
-Replace the `-jd` URL with a real posting, or paste the text. `-mock` uses
-made-up contacts, so you can try grease without a Hunter account. For real
-contacts, export `HUNTER_API_KEY` and drop `-mock`.
+API documentation: <https://muratcanozdemir.github.io/grease/>
 
 ## How it works
 
@@ -88,10 +78,7 @@ To use your own list instead, pass `-contacts` a CSV file. The header row must
 include `email`; `first_name`, `last_name`, `position`, `seniority` and
 `department` are optional.
 
-```
-email,first_name,last_name,position,department
-ada@acme.com,Ada,Lovelace,VP of Engineering,it
-```
+See [contacts.csv](docs/examples/contacts.csv).
 
 ## Résumé formats
 
@@ -152,6 +139,7 @@ internal/
   draft/      email body and subject
   emit/       .eml assembly
   buildinfo/  version information
+tools/docgen/ builds the documentation site (make docs)
 ```
 
 The extraction grammar is generated from the department list in
