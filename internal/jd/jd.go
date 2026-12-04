@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/muratcanozdemir/grease/internal/buildinfo"
 )
 
 // Source returns the job-description text for a given input, which may be raw
@@ -44,7 +46,7 @@ func fetchAndStrip(ctx context.Context, rawURL string, client *http.Client) (str
 		return "", fmt.Errorf("jd: build request: %w", err)
 	}
 	// A plain, honest UA. Some job boards reject empty UAs.
-	req.Header.Set("User-Agent", "grease/1.0 (+https://example.invalid/grease)")
+	req.Header.Set("User-Agent", "grease/"+buildinfo.Version)
 
 	resp, err := client.Do(req)
 	if err != nil {
