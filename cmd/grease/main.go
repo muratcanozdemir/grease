@@ -145,7 +145,7 @@ func run() error {
 	defer cancelDraft()
 
 	// 7. Draft + 8. Emit, per chosen contact.
-	if err := os.MkdirAll(cfg.outDir, 0o755); err != nil {
+	if err := os.MkdirAll(cfg.outDir, 0o700); err != nil {
 		return fmt.Errorf("creating output dir: %w", err)
 	}
 	drafter := draft.New(model)
@@ -182,7 +182,7 @@ func run() error {
 		}
 
 		outPath := filepath.Join(cfg.outDir, uniqueEmlFilename(c, usedNames))
-		if err := os.WriteFile(outPath, eml, 0o644); err != nil {
+		if err := os.WriteFile(outPath, eml, 0o600); err != nil {
 			return fmt.Errorf("writing %s: %w", outPath, err)
 		}
 		fmt.Printf("  wrote %s\n", outPath)

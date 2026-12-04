@@ -17,13 +17,13 @@ type fakeCompleter struct {
 	err               error
 }
 
-func (f *fakeCompleter) Complete(ctx context.Context, req llm.Request) (string, error) {
+func (f *fakeCompleter) Complete(_ context.Context, req llm.Request) (string, error) {
 	f.completeCalled = true
 	f.lastPrompt = req.Prompt
 	return f.reply, f.err
 }
 
-func (f *fakeCompleter) CompleteConstrained(ctx context.Context, req llm.Request, grammar string) (string, error) {
+func (f *fakeCompleter) CompleteConstrained(_ context.Context, _ llm.Request, grammar string) (string, error) {
 	f.constrainedCalled = true
 	return "", nil
 }
