@@ -1,9 +1,8 @@
 # grease — developer task runner.
 #
 # The `check` target reproduces locally exactly what CI gates on, so "passes on
-# my machine" and "passes in CI" mean the same thing. The release-oriented
-# targets (cross, sbom) mirror what the release workflow does, so a release can
-# be rehearsed locally before tagging.
+# my machine" and "passes in CI" mean the same thing. `snapshot` runs the same
+# GoReleaser config as the release workflow.
 
 BINARY      := grease
 PKG         := github.com/muratcanozdemir/grease
@@ -15,9 +14,6 @@ LDFLAGS     := -s -w \
 	-X $(BUILDINFO).Version=$(VERSION) \
 	-X $(BUILDINFO).Commit=$(COMMIT) \
 	-X $(BUILDINFO).Date=$(DATE)
-
-# Release targets: the five supported platforms.
-PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
 
 .PHONY: all
 all: check build
@@ -49,8 +45,8 @@ test:
 
 .PHONY: audit
 audit:
-	go run honnef.co/go/tools/cmd/staticcheck@latest ./...
-	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+	go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
 # --- build ------------------------------------------------------------------
 
@@ -58,28 +54,11 @@ audit:
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) ./cmd/grease
 
-# Cross-compile every supported platform into dist/, with per-binary checksums.
-.PHONY: cross
-cross:
-	@mkdir -p dist
-	@for platform in $(PLATFORMS); do \
-		goos=$${platform%/*}; goarch=$${platform#*/}; \
-		ext=""; [ "$$goos" = "windows" ] && ext=".exe"; \
-		out="$(BINARY)-$(VERSION)-$$goos-$$goarch$$ext"; \
-		echo "building $$out"; \
-		CGO_ENABLED=0 GOOS=$$goos GOARCH=$$goarch \
-			go build -trimpath -ldflags '$(LDFLAGS)' -o "dist/$$out" ./cmd/grease || exit 1; \
-		( cd dist && sha256sum "$$out" >> SHA256SUMS ); \
-	done
-	@echo "dist/ contents:"; ls -la dist/
-
-# --- SBOM -------------------------------------------------------------------
-
-.PHONY: sbom
-sbom:
-	go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@latest \
-		mod -licenses -json -output $(BINARY)-sbom.cdx.json
-	@echo "wrote $(BINARY)-sbom.cdx.json"
+# Rehearse a release into dist/ without publishing. Needs goreleaser and
+# cyclonedx-gomod on PATH.
+.PHONY: snapshot
+snapshot:
+	goreleaser release --snapshot --clean
 
 # --- maintenance ------------------------------------------------------------
 
@@ -93,4 +72,4 @@ tidy:
 
 .PHONY: clean
 clean:
-	rm -rf dist $(BINARY) coverage.out $(BINARY)-sbom.cdx.json
+	rm -rf dist $(BINARY) coverage.out
