@@ -58,6 +58,7 @@ type config struct {
 	outDir     string
 	llmURL     string
 	useMock    bool
+	contacts   string // CSV file used instead of a lookup
 	limit      int
 	deptSearch bool
 	cacheTTL   time.Duration
@@ -132,13 +133,17 @@ func run() error {
 	provider = withCache(cfg, provider)
 
 	// 4. Enrich, behind the interface.
-	fmt.Fprintf(os.Stderr, "· looking up contacts at %s…\n", cfg.domain)
+	source := cfg.domain
+	if cfg.contacts != "" {
+		source = cfg.contacts
+	}
+	fmt.Fprintf(os.Stderr, "· looking up contacts in %s…\n", source)
 	res, err := provider.FindByDomain(lookupCtx, cfg.domain)
 	if err != nil {
 		return err
 	}
 	if len(res.Contacts) == 0 {
-		return fmt.Errorf("no contacts found for %s", cfg.domain)
+		return fmt.Errorf("no contacts found in %s", source)
 	}
 
 	// 5. Filter (deterministic partition).
@@ -223,7 +228,7 @@ func parseFlags(args []string) (config, error) {
 	var cfg config
 	fs := flag.NewFlagSet("grease", flag.ContinueOnError)
 	showVersion := fs.Bool("version", false, "print version and build information, then exit")
-	fs.StringVar(&cfg.domain, "domain", "", "company domain to find contacts at, e.g. acme.com (required)")
+	fs.StringVar(&cfg.domain, "domain", "", "company domain to find contacts at, e.g. acme.com (required without -contacts)")
 	fs.StringVar(&cfg.jdInput, "jd", "", "job description: raw text, or an http(s) URL to a posting (required)")
 	fs.StringVar(&cfg.resumePath, "resume", "", "path to your resume file, attached to each email (required)")
 	fs.StringVar(&cfg.resumeText, "resume-text", "", "plain-text version of your resume, used to draft; needed when -resume is a PDF or docx")
@@ -235,6 +240,7 @@ func parseFlags(args []string) (config, error) {
 	fs.IntVar(&cfg.limit, "limit", 10, "most contacts to fetch from Hunter (1-500; its Free plan allows 10)")
 	fs.BoolVar(&cfg.deptSearch, "dept-search", false, "also ask Hunter for the role's department only; an extra query that may use credits")
 	fs.DurationVar(&cfg.cacheTTL, "cache-ttl", 7*24*time.Hour, "how long to reuse a saved Hunter lookup; 0 disables saving and reuse")
+	fs.StringVar(&cfg.contacts, "contacts", "", "CSV file of your own contacts, used instead of Hunter; -domain is then not needed")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
@@ -250,7 +256,10 @@ func parseFlags(args []string) (config, error) {
 	}
 
 	var missing []string
-	if cfg.domain == "" {
+	if cfg.contacts != "" && cfg.useMock {
+		return cfg, errors.New("-contacts and -mock cannot be combined")
+	}
+	if cfg.domain == "" && cfg.contacts == "" {
 		missing = append(missing, "-domain")
 	}
 	if cfg.jdInput == "" {
@@ -275,6 +284,18 @@ func parseFlags(args []string) (config, error) {
 }
 
 func buildProvider(cfg config) (enrich.EmailProvider, error) {
+	if cfg.contacts != "" {
+		f, err := os.Open(cfg.contacts)
+		if err != nil {
+			return nil, fmt.Errorf("reading contacts: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		res, err := enrich.ReadCSV(f)
+		if err != nil {
+			return nil, err
+		}
+		return enrich.StaticProvider{Result: res}, nil
+	}
 	if cfg.useMock {
 		fmt.Fprintln(os.Stderr, "· using mock contact provider (no Hunter calls)")
 		return &enrich.MockProvider{Result: enrich.SampleResult(cfg.domain)}, nil
