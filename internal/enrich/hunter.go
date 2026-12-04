@@ -129,6 +129,7 @@ func (h *HunterProvider) FindByDomain(ctx context.Context, domain string) (Resul
 				if h.Warn != nil {
 					h.Warn(fmt.Sprintf("showing partial results: %v", err))
 				}
+				out.Partial = true
 				return out, nil
 			}
 			fetched = true

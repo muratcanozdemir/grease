@@ -149,7 +149,13 @@ the template.
 | `-llm` | Base URL of the llama.cpp server (default `http://localhost:8080`) |
 | `-limit` | Most contacts to fetch from Hunter (default 10, up to 500; Hunter's Free plan allows 10) |
 | `-dept-search` | Also ask Hunter for the role's department only and list those first; an extra query that may use credits |
+| `-cache-ttl` | How long to reuse a saved Hunter lookup (default `168h`; `0` disables) |
 | `-mock` | Use the mock contact provider — no Hunter key, no network, no credits |
+
+Hunter lookups are saved under your user cache directory (`~/.cache/grease` on
+Linux), readable only by you, because they hold people's contact details.
+Entries older than `-cache-ttl` are deleted on the next lookup; delete the
+directory to remove them sooner.
 
 `HUNTER_API_KEY` must be set in your environment unless you pass `-mock`.
 

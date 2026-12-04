@@ -60,6 +60,7 @@ type config struct {
 	useMock    bool
 	limit      int
 	deptSearch bool
+	cacheTTL   time.Duration
 }
 
 // perStepTimeout bounds each network/model phase of the pipeline. It is
@@ -128,6 +129,7 @@ func run() error {
 	if hunter, ok := provider.(*enrich.HunterProvider); ok && cfg.deptSearch {
 		hunter.Department = ext.Department
 	}
+	provider = withCache(cfg, provider)
 
 	// 4. Enrich, behind the interface.
 	fmt.Fprintf(os.Stderr, "· looking up contacts at %s…\n", cfg.domain)
@@ -232,6 +234,7 @@ func parseFlags(args []string) (config, error) {
 	fs.BoolVar(&cfg.useMock, "mock", false, "use the mock contact provider (no Hunter key, no network, no credits)")
 	fs.IntVar(&cfg.limit, "limit", 10, "most contacts to fetch from Hunter (1-500; its Free plan allows 10)")
 	fs.BoolVar(&cfg.deptSearch, "dept-search", false, "also ask Hunter for the role's department only; an extra query that may use credits")
+	fs.DurationVar(&cfg.cacheTTL, "cache-ttl", 7*24*time.Hour, "how long to reuse a saved Hunter lookup; 0 disables saving and reuse")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
@@ -283,6 +286,27 @@ func buildProvider(cfg config) (enrich.EmailProvider, error) {
 	hunter.Limit = cfg.limit
 	hunter.Warn = func(msg string) { fmt.Fprintln(os.Stderr, "  "+sanitizeForTerminal(msg)) }
 	return hunter, nil
+}
+
+// withCache wraps Hunter lookups in the on-disk cache. Other providers cost
+// nothing and are returned unchanged.
+func withCache(cfg config, p enrich.EmailProvider) enrich.EmailProvider {
+	hunter, ok := p.(*enrich.HunterProvider)
+	if !ok || cfg.cacheTTL <= 0 {
+		return p
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "  lookups will not be saved:", err)
+		return p
+	}
+	return &enrich.CachingProvider{
+		Next:    hunter,
+		Dir:     filepath.Join(dir, "grease"),
+		TTL:     cfg.cacheTTL,
+		Variant: fmt.Sprintf("limit=%d department=%s", hunter.Limit, hunter.Department),
+		Notify:  func(msg string) { fmt.Fprintln(os.Stderr, "  "+sanitizeForTerminal(msg)) },
+	}
 }
 
 func printExtraction(ext types.Extraction) {

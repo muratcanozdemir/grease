@@ -81,7 +81,7 @@ func TestFindByDomain_LaterFailureKeepsPaidResults(t *testing.T) {
 	var warned string
 	h.Warn = func(s string) { warned = s }
 	res, err := h.FindByDomain(context.Background(), "x.com")
-	if err != nil || len(res.Contacts) != 100 || !strings.Contains(warned, "plan limit") || len(queries) != 2 {
+	if err != nil || !res.Partial || len(res.Contacts) != 100 || !strings.Contains(warned, "plan limit") || len(queries) != 2 {
 		t.Errorf("err %v, %d contacts, warned %q, queries %v", err, len(res.Contacts), warned, queries)
 	}
 }
