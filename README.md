@@ -139,7 +139,7 @@ the template.
 
 | Flag | Meaning |
 |------|---------|
-| `-domain` | Company domain to find contacts at, e.g. `acme.com` (required) |
+| `-domain` | Company domain to find contacts at, e.g. `acme.com` (required unless `-contacts` is given) |
 | `-jd` | Job description: raw text, or an `http(s)` URL to a posting (required) |
 | `-resume` | Path to your résumé, attached to each email (required) |
 | `-resume-text` | Plain-text version of the résumé, used for drafting; required if `-resume` is a PDF or `.docx` |
