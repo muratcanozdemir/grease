@@ -57,11 +57,11 @@ func Build(e Email) ([]byte, error) {
 	// mime.QEncoding. Addresses are written as-is, and the recipient's comes
 	// from the enrichment provider, so each must be exactly one bare address.
 	if e.FromAddress != "" {
-		if err := checkAddress("From address", e.FromAddress); err != nil {
+		if err := CheckAddress("From address", e.FromAddress); err != nil {
 			return nil, err
 		}
 	}
-	if err := checkAddress("To address", e.ToAddress); err != nil {
+	if err := CheckAddress("To address", e.ToAddress); err != nil {
 		return nil, err
 	}
 
@@ -136,7 +136,7 @@ func Build(e Email) ([]byte, error) {
 
 // checkAddress rejects anything but a single bare address: a line break would
 // inject headers, and a comma or angle brackets would change the recipients.
-func checkAddress(field, value string) error {
+func CheckAddress(field, value string) error {
 	parsed, err := mail.ParseAddress("<" + value + ">")
 	if err != nil || parsed.Address != value || strings.ContainsAny(value, "\r\n") {
 		return fmt.Errorf("emit: %s %q is not a single valid email address", field, value)

@@ -96,6 +96,17 @@ func run() error {
 	lookupCtx, cancelLookup := context.WithTimeout(context.Background(), perStepTimeout)
 	defer cancelLookup()
 
+	// Preflight: a missing key or a stopped model server should fail now, not
+	// after the work that depends on it.
+	provider, err := buildProvider(cfg)
+	if err != nil {
+		return err
+	}
+	llama := llm.NewLlamaCpp(cfg.llmURL)
+	if err := llama.Ping(lookupCtx); err != nil {
+		return err
+	}
+
 	// 1. Ingest JD.
 	jdText, err := jd.Source(lookupCtx, cfg.jdInput, nil)
 	if err != nil {
@@ -103,7 +114,7 @@ func run() error {
 	}
 
 	// 2. LLM provider (shared by extraction and drafting), behind the interface.
-	var model llm.Completer = llm.NewLlamaCpp(cfg.llmURL)
+	var model llm.Completer = llama
 
 	// 3. Extract (grammar-constrained).
 	fmt.Fprintln(os.Stderr, "· extracting role details from the job description…")
@@ -113,11 +124,7 @@ func run() error {
 	}
 	printExtraction(ext)
 
-	// 4. Enrich (Hunter or mock), behind the interface.
-	provider, err := buildProvider(cfg)
-	if err != nil {
-		return err
-	}
+	// 4. Enrich, behind the interface.
 	fmt.Fprintf(os.Stderr, "· looking up contacts at %s…\n", cfg.domain)
 	res, err := provider.FindByDomain(lookupCtx, cfg.domain)
 	if err != nil {
@@ -246,6 +253,9 @@ func parseFlags(args []string) (config, error) {
 	}
 	if len(missing) > 0 {
 		return cfg, fmt.Errorf("missing required flags: %s\n\nrun with -h for usage", strings.Join(missing, ", "))
+	}
+	if err := emit.CheckAddress("-from", cfg.senderAddr); err != nil {
+		return cfg, err
 	}
 	return cfg, nil
 }
