@@ -1,0 +1,39 @@
+# Release build: binaries, SHA256SUMS and a CycloneDX SBOM. release-please owns
+# the tag, the GitHub Release and its notes; GoReleaser only attaches assets.
+version: 2
+project_name: grease
+
+builds:
+  - main: ./cmd/grease
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/muratcanozdemir/grease/internal/buildinfo.Version={{ .Tag }}
+      - -X github.com/muratcanozdemir/grease/internal/buildinfo.Commit={{ .ShortCommit }}
+      - -X github.com/muratcanozdemir/grease/internal/buildinfo.Date={{ .CommitDate }}
+
+archives:
+  - formats: [binary]
+    name_template: "{{ .ProjectName }}-{{ .Tag }}-{{ .Os }}-{{ .Arch }}"
+
+checksum:
+  name_template: SHA256SUMS
+
+sboms:
+  - cmd: cyclonedx-gomod
+    artifacts: any
+    documents: ["grease-sbom.cdx.json"]
+    # Runs inside dist/, so the module root is "..".
+    args: ["mod", "-licenses", "-json", "-output", "$document", ".."]
+
+changelog:
+  disable: true
+
+release:
+  mode: keep-existing

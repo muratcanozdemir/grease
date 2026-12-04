@@ -181,10 +181,7 @@ func base64Wrapped(data []byte) []byte {
 	const lineLen = 76
 	var out bytes.Buffer
 	for i := 0; i < len(encoded); i += lineLen {
-		end := i + lineLen
-		if end > len(encoded) {
-			end = len(encoded)
-		}
+		end := min(i+lineLen, len(encoded))
 		out.WriteString(encoded[i:end])
 		out.WriteString("\r\n")
 	}

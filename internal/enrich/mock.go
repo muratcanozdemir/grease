@@ -29,7 +29,7 @@ type MockProvider struct {
 }
 
 // FindByDomain implements EmailProvider.
-func (m *MockProvider) FindByDomain(ctx context.Context, domain string) (Result, error) {
+func (m *MockProvider) FindByDomain(_ context.Context, domain string) (Result, error) {
 	if m.Err != nil {
 		return Result{}, m.Err
 	}

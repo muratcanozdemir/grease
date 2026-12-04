@@ -119,7 +119,7 @@ func (h *HunterProvider) FindByDomain(ctx context.Context, domain string) (Resul
 	if err != nil {
 		return Result{}, fmt.Errorf("enrich: request to Hunter: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -196,10 +196,10 @@ func hunterDetail(raw []byte) string {
 }
 
 func snippet(b []byte) string {
-	const max = 300
+	const limit = 300
 	s := strings.TrimSpace(string(b))
-	if len(s) > max {
-		return s[:max] + "…"
+	if len(s) > limit {
+		return s[:limit] + "…"
 	}
 	return s
 }

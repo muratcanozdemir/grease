@@ -7,6 +7,8 @@
 // about where the model's influence starts and stops.
 package types
 
+import "slices"
+
 // Department is the closed set of organizational functions grease recognizes.
 //
 // This is deliberately Hunter's department vocabulary, not ours. The extraction
@@ -52,12 +54,7 @@ var AllDepartments = []Department{
 // checked against this on receipt; an unrecognized value is a hard failure, not
 // something to coerce.
 func (d Department) Valid() bool {
-	for _, known := range AllDepartments {
-		if d == known {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(AllDepartments, d)
 }
 
 // Extraction is the typed result of LLM node 1 (the JD parser).

@@ -50,7 +50,7 @@ func fetchAndStrip(ctx context.Context, rawURL string, client *http.Client) (str
 	if err != nil {
 		return "", fmt.Errorf("jd: fetch %s: %w", rawURL, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", fmt.Errorf("jd: fetching %s returned status %d", rawURL, resp.StatusCode)

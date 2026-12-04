@@ -121,11 +121,11 @@ type fakeCompleter struct {
 	err               error
 }
 
-func (f *fakeCompleter) Complete(ctx context.Context, req llm.Request) (string, error) {
+func (f *fakeCompleter) Complete(_ context.Context, _ llm.Request) (string, error) {
 	return "", nil // extraction must never call the unconstrained method
 }
 
-func (f *fakeCompleter) CompleteConstrained(ctx context.Context, req llm.Request, grammar string) (string, error) {
+func (f *fakeCompleter) CompleteConstrained(_ context.Context, _ llm.Request, grammar string) (string, error) {
 	f.constrainedCalled = true
 	f.lastGrammar = grammar
 	return f.reply, f.err
