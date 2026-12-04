@@ -17,11 +17,13 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -50,6 +52,7 @@ type config struct {
 	domain     string
 	jdInput    string
 	resumePath string
+	resumeText string // optional plain-text resume used only for grounding
 	senderName string
 	senderAddr string
 	outDir     string
@@ -77,16 +80,16 @@ func run() error {
 		return err
 	}
 
-	// Resume is read once, kept as bytes (for the attachment) and as text (for
-	// grounding the draft). Plain-text resumes ground the model directly; for a
-	// PDF, the bytes still attach, and the text used for grounding is whatever
-	// the file decodes to (the user can supply a .txt alongside for best
-	// results — documented in README).
+	// The attachment is -resume as-is. The draft is grounded on text, taken
+	// from -resume-text if given. Checked before any model or Hunter call.
 	resumeBytes, err := os.ReadFile(cfg.resumePath)
 	if err != nil {
 		return fmt.Errorf("reading resume %s: %w", cfg.resumePath, err)
 	}
-	resumeText := resumeTextForGrounding(cfg.resumePath, resumeBytes)
+	resumeText, err := loadResumeText(cfg, resumeBytes)
+	if err != nil {
+		return err
+	}
 
 	// Phase A: ingest, extract, enrich — all network/model calls, bounded by
 	// their own timeout that does not include any waiting on the user.
@@ -150,7 +153,6 @@ func run() error {
 	}
 	drafter := draft.New(model)
 	resumeFilename := filepath.Base(cfg.resumePath)
-	usedNames := map[string]int{}
 
 	for i, c := range chosen {
 		fmt.Fprintf(os.Stderr, "· drafting email %d/%d to %s…\n", i+1, len(chosen), contactLabel(c))
@@ -181,9 +183,9 @@ func run() error {
 			return fmt.Errorf("building eml for %s: %w", sanitizeForTerminal(c.Email), err)
 		}
 
-		outPath := filepath.Join(cfg.outDir, uniqueEmlFilename(c, usedNames))
-		if err := os.WriteFile(outPath, eml, 0o600); err != nil {
-			return fmt.Errorf("writing %s: %w", outPath, err)
+		outPath, err := writeNewEml(cfg.outDir, emlBaseName(c), eml)
+		if err != nil {
+			return fmt.Errorf("writing draft for %s: %w", sanitizeForTerminal(c.Email), err)
 		}
 		fmt.Printf("  wrote %s\n", outPath)
 	}
@@ -204,6 +206,7 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&cfg.domain, "domain", "", "company domain to find contacts at, e.g. acme.com (required)")
 	fs.StringVar(&cfg.jdInput, "jd", "", "job description: raw text, or an http(s) URL to a posting (required)")
 	fs.StringVar(&cfg.resumePath, "resume", "", "path to your resume file, attached to each email (required)")
+	fs.StringVar(&cfg.resumeText, "resume-text", "", "plain-text version of your resume, used to draft; needed when -resume is a PDF or docx")
 	fs.StringVar(&cfg.senderName, "name", "", "your name, used to sign emails (required)")
 	fs.StringVar(&cfg.senderAddr, "from", "", "your email address, used in the From header (required)")
 	fs.StringVar(&cfg.outDir, "out", "./grease-out", "directory to write .eml files into")
@@ -369,8 +372,7 @@ func contactLabel(c types.Contact) string {
 
 // emlBaseName derives a filesystem-safe base name (no extension) from a
 // contact. Not unique on its own — contacts can share a name, or all fall
-// back to the same "contact" default — so callers writing multiple files in
-// one run must go through uniqueEmlFilename instead.
+// back to the same "contact" default — so files are written with writeNewEml.
 func emlBaseName(c types.Contact) string {
 	base := c.Email
 	if n := c.FullName(); n != "" {
@@ -393,36 +395,50 @@ func emlBaseName(c types.Contact) string {
 	return name
 }
 
-// uniqueEmlFilename derives a filesystem-safe .eml name from a contact,
-// disambiguating against every name already produced in this run (tracked in
-// used) so two contacts that sanitize to the same base name — same name at
-// the company, or both nameless — don't silently overwrite each other's
-// drafted email on disk.
-func uniqueEmlFilename(c types.Contact, used map[string]int) string {
-	base := emlBaseName(c)
-	used[base]++
-	if n := used[base]; n > 1 {
-		return fmt.Sprintf("%s-%d.eml", base, n)
+// writeNewEml writes data to dir/base.eml, or base-2.eml, base-3.eml and so
+// on, never replacing a file from this run or an earlier one.
+func writeNewEml(dir, base string, data []byte) (string, error) {
+	for n := 1; ; n++ {
+		name := base + ".eml"
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d.eml", base, n)
+		}
+		path := filepath.Join(dir, name)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, err = f.Write(data)
+		return path, errors.Join(err, f.Close())
 	}
-	return base + ".eml"
 }
 
-// resumeTextForGrounding returns text to ground the draft. For text-like files
-// it's the content; for binary (PDF, docx) the raw bytes are not useful text,
-// so it returns a short note and relies on the user supplying a .txt for best
-// grounding (documented). The attachment still carries the real file regardless.
-func resumeTextForGrounding(path string, data []byte) string {
-	ext := strings.ToLower(filepath.Ext(path))
-	switch ext {
-	case ".txt", ".md", ".text", "":
-		return string(data)
-	default:
-		// Best-effort: if it looks like mostly text, use it; else signal absence.
-		if looksTextual(data) {
-			return string(data)
+func loadResumeText(cfg config, resume []byte) (string, error) {
+	path, data := cfg.resumePath, resume
+	if cfg.resumeText != "" {
+		path = cfg.resumeText
+		var err error
+		if data, err = os.ReadFile(path); err != nil {
+			return "", fmt.Errorf("reading resume text %s: %w", path, err)
 		}
-		return fmt.Sprintf("(Resume provided as %s; supply a .txt version via -resume for richer personalization.)", ext)
 	}
+	return resumeTextForGrounding(path, data)
+}
+
+// resumeTextForGrounding returns the text to ground the draft on. A PDF, docx
+// or other binary file is an error: drafting without the real resume invites
+// the model to invent experience.
+func resumeTextForGrounding(path string, data []byte) (string, error) {
+	// PDFs often open with enough ASCII to pass looksTextual, so check the
+	// signatures of the usual formats first. "PK" is the zip behind docx.
+	binary := bytes.HasPrefix(data, []byte("%PDF-")) || bytes.HasPrefix(data, []byte("PK\x03\x04"))
+	if binary || !looksTextual(data) {
+		return "", fmt.Errorf("cannot read text from %s; pass a plain-text version with -resume-text", path)
+	}
+	return string(data), nil
 }
 
 func looksTextual(data []byte) bool {

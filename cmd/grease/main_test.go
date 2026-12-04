@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"flag"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -213,52 +215,53 @@ func TestEmlBaseName(t *testing.T) {
 	}
 }
 
-func TestUniqueEmlFilename_DedupesCollisions(t *testing.T) {
-	used := map[string]int{}
-	// Two different contacts that sanitize to the same base name.
-	a := contactFixture("Info", "", "a@acme.com", types.DeptUnknown)
-	b := contactFixture("Info", "", "b@acme.com", types.DeptUnknown)
-	c := contactFixture("Info", "", "c@acme.com", types.DeptUnknown)
-
-	f1 := uniqueEmlFilename(a, used)
-	f2 := uniqueEmlFilename(b, used)
-	f3 := uniqueEmlFilename(c, used)
-
-	if f1 == f2 || f2 == f3 || f1 == f3 {
-		t.Errorf("colliding contacts should produce distinct filenames, got %q, %q, %q", f1, f2, f3)
-	}
-	if f1 != "info.eml" {
-		t.Errorf("first occurrence should keep the plain name, got %q", f1)
-	}
-}
-
-func TestUniqueEmlFilename_TwoNamelessContactsBothFallBackToContact(t *testing.T) {
-	used := map[string]int{}
-	f1 := uniqueEmlFilename(types.Contact{}, used)
-	f2 := uniqueEmlFilename(types.Contact{}, used)
-	if f1 == f2 {
-		t.Errorf("two nameless contacts must not collide on disk, both got %q", f1)
+func TestWriteNewEml_NeverOverwrites(t *testing.T) {
+	dir := t.TempDir()
+	// "john", "john", "john-2" used to land on john-2.eml twice; the same
+	// directory is also reused across runs.
+	seen := map[string]bool{}
+	for i, base := range []string{"john", "john", "john-2", "john"} {
+		path, err := writeNewEml(dir, base, []byte{byte('a' + i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[path] {
+			t.Fatalf("%s written twice", path)
+		}
+		seen[path] = true
+		if got, err := os.ReadFile(path); err != nil || string(got) != string(rune('a'+i)) {
+			t.Errorf("%s = %q, %v", path, got, err)
+		}
 	}
 }
 
-func TestResumeTextForGrounding_PlainText(t *testing.T) {
-	got := resumeTextForGrounding("resume.txt", []byte("Jane Doe, Software Engineer"))
-	if got != "Jane Doe, Software Engineer" {
-		t.Errorf("plain text resume should pass through verbatim, got %q", got)
+func TestResumeTextForGrounding(t *testing.T) {
+	for _, name := range []string{"cv.txt", "cv.rtf", "cv"} {
+		got, err := resumeTextForGrounding(name, []byte("Jane Doe, Software Engineer"))
+		if err != nil || got != "Jane Doe, Software Engineer" {
+			t.Errorf("%s: got %q, %v", name, got, err)
+		}
+	}
+	for name, data := range map[string]string{
+		"cv.pdf":    "%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj",
+		"cv.docx":   "PK\x03\x04 word/document.xml",
+		"cv.bin":    "a\x00b",
+		"empty.txt": "",
+	} {
+		if _, err := resumeTextForGrounding(name, []byte(data)); err == nil {
+			t.Errorf("%s accepted as text", name)
+		}
 	}
 }
 
-func TestResumeTextForGrounding_BinaryFallsBackToNote(t *testing.T) {
-	got := resumeTextForGrounding("resume.pdf", []byte{0x25, 0x50, 0x44, 0x46, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05})
-	if !strings.Contains(got, ".pdf") {
-		t.Errorf("binary resume should fall back to a note naming the extension, got %q", got)
+func TestLoadResumeText_PrefersResumeText(t *testing.T) {
+	txt := filepath.Join(t.TempDir(), "cv.txt")
+	if err := os.WriteFile(txt, []byte("real text"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestResumeTextForGrounding_TextualNonTxtExtensionUsesContent(t *testing.T) {
-	got := resumeTextForGrounding("resume.rtf", []byte("Jane Doe, plain readable text"))
-	if got != "Jane Doe, plain readable text" {
-		t.Errorf("mostly-textual content should be used directly regardless of extension, got %q", got)
+	got, err := loadResumeText(config{resumePath: "cv.pdf", resumeText: txt}, []byte("%PDF-1.7"))
+	if err != nil || got != "real text" {
+		t.Errorf("got %q, %v", got, err)
 	}
 }
 
