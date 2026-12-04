@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -243,7 +246,6 @@ func TestResumeTextForGrounding(t *testing.T) {
 		}
 	}
 	for name, data := range map[string]string{
-		"cv.pdf":    "%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj",
 		"cv.docx":   "PK\x03\x04 word/document.xml",
 		"cv.bin":    "a\x00b",
 		"empty.txt": "",
@@ -308,6 +310,62 @@ func TestSelectContacts_RepromptsUntilValid(t *testing.T) {
 func TestParseFlags_RejectsBadFromAddress(t *testing.T) {
 	_, err := parseFlags([]string{"-domain", "acme.com", "-jd", "x", "-resume", "cv.txt", "-name", "J", "-from", "Jane <j@x.com>"})
 	if err == nil || !strings.Contains(err.Error(), "-from") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// testPDF builds a one-page PDF showing text; an empty string gives a page
+// with no text layer.
+func testPDF(text string) []byte {
+	content := ""
+	if text != "" {
+		content = "BT /F1 12 Tf 72 720 Td (" + text + ") Tj ET"
+	}
+	objects := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	}
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	offsets := make([]int, len(objects))
+	for i, o := range objects {
+		offsets[i] = b.Len()
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	xref := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
+	for _, off := range offsets {
+		fmt.Fprintf(&b, "%010d 00000 n \n", off)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xref)
+	return b.Bytes()
+}
+
+func TestResumeTextForGrounding_PDF(t *testing.T) {
+	if _, err := exec.LookPath("pdftotext"); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("CI must have pdftotext installed")
+		}
+		t.Skip("pdftotext not installed")
+	}
+	got, err := resumeTextForGrounding("cv.pdf", testPDF("Jane Doe, Platform Engineer"))
+	if err != nil || got != "Jane Doe, Platform Engineer" {
+		t.Errorf("got %q, %v", got, err)
+	}
+	for name, data := range map[string][]byte{"scan": testPDF(""), "broken": []byte("%PDF-1.7\nnot really")} {
+		if _, err := resumeTextForGrounding(name+".pdf", data); err == nil || !strings.Contains(err.Error(), "-resume-text") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestResumeTextForGrounding_PDFWithoutPdftotext(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	_, err := resumeTextForGrounding("cv.pdf", testPDF("x"))
+	if err == nil || !strings.Contains(err.Error(), "poppler") {
 		t.Errorf("err = %v", err)
 	}
 }

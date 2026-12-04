@@ -142,7 +142,7 @@ the template.
 | `-domain` | Company domain to find contacts at, e.g. `acme.com` (required unless `-contacts` is given) |
 | `-jd` | Job description: raw text, or an `http(s)` URL to a posting (required) |
 | `-resume` | Path to your résumé, attached to each email (required) |
-| `-resume-text` | Plain-text version of the résumé, used for drafting; required if `-resume` is a PDF or `.docx` |
+| `-resume-text` | Plain-text version of the résumé, used for drafting; needed if `-resume` is a `.docx` or a scanned PDF |
 | `-name` | Your name, used to sign the emails (required) |
 | `-from` | Your email address, used in the `From` header (required) |
 | `-out` | Directory to write `.eml` files into (default `./grease-out`) |
@@ -169,11 +169,12 @@ ada@acme.com,Ada,Lovelace,VP of Engineering,it
 
 ### A note on résumé grounding
 
-The résumé is always attached as-is. *Drafting* needs its text. A plain-text
-(`.txt`/`.md`) résumé works directly. For a PDF or `.docx`, attach it with
-`-resume` and pass a text version with `-resume-text`; without one, grease stops
-before calling the model or Hunter. (Extracting text from PDF/docx is
-deliberately out of scope.)
+The résumé is always attached as-is. *Drafting* needs its text. Plain-text
+(`.txt`/`.md`) résumés work directly, and PDFs are read with `pdftotext`, which
+you need installed (`poppler-utils` on Debian/Ubuntu, `poppler` with Homebrew).
+For a `.docx`, a scanned PDF with no text layer, or an extraction you want to
+correct, pass a text version with `-resume-text`. If grease can't get any text,
+it stops before calling the model or Hunter.
 
 ## Architecture
 
@@ -229,5 +230,5 @@ surfaces verbatim — failures are loud and immediately diagnosable.
 - Not a bulk outreach tool. One domain per run.
 - Not a scraper. Consented data source only.
 - Not an email sender. It writes `.eml` files; you send them.
-- Not a PDF parser. Résumés attach as-is; text grounding wants plain text.
+- Not a document converter. Résumés attach as-is; PDF text comes from `pdftotext`, and there is no OCR.
 - Not provider-agnostic out of the box. The seams allow it; the defaults are local.

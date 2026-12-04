@@ -25,6 +25,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -231,7 +232,7 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&cfg.domain, "domain", "", "company domain to find contacts at, e.g. acme.com (required without -contacts)")
 	fs.StringVar(&cfg.jdInput, "jd", "", "job description: raw text, or an http(s) URL to a posting (required)")
 	fs.StringVar(&cfg.resumePath, "resume", "", "path to your resume file, attached to each email (required)")
-	fs.StringVar(&cfg.resumeText, "resume-text", "", "plain-text version of your resume, used to draft; needed when -resume is a PDF or docx")
+	fs.StringVar(&cfg.resumeText, "resume-text", "", "plain-text version of your resume, used to draft; needed when -resume is a docx or a scanned PDF")
 	fs.StringVar(&cfg.senderName, "name", "", "your name, used to sign emails (required)")
 	fs.StringVar(&cfg.senderAddr, "from", "", "your email address, used in the From header (required)")
 	fs.StringVar(&cfg.outDir, "out", "./grease-out", "directory to write .eml files into")
@@ -523,17 +524,47 @@ func loadResumeText(cfg config, resume []byte) (string, error) {
 	return resumeTextForGrounding(path, data)
 }
 
-// resumeTextForGrounding returns the text to ground the draft on. A PDF, docx
-// or other binary file is an error: drafting without the real resume invites
-// the model to invent experience.
+// resumeTextForGrounding returns the text to ground the draft on. PDFs are
+// run through pdftotext. A file with no readable text is an error: drafting
+// without the real resume invites the model to invent experience.
 func resumeTextForGrounding(path string, data []byte) (string, error) {
-	// PDFs often open with enough ASCII to pass looksTextual, so check the
-	// signatures of the usual formats first. "PK" is the zip behind docx.
-	binary := bytes.HasPrefix(data, []byte("%PDF-")) || bytes.HasPrefix(data, []byte("PK\x03\x04"))
-	if binary || !looksTextual(data) {
+	// Checked by signature: PDFs often open with enough ASCII to pass
+	// looksTextual.
+	if bytes.HasPrefix(data, []byte("%PDF-")) {
+		text, err := pdfText(data)
+		if err != nil {
+			return "", fmt.Errorf("reading text from %s: %w (or pass a plain-text version with -resume-text)", path, err)
+		}
+		return text, nil
+	}
+	// "PK" is the zip behind docx.
+	if bytes.HasPrefix(data, []byte("PK\x03\x04")) || !looksTextual(data) {
 		return "", fmt.Errorf("cannot read text from %s; pass a plain-text version with -resume-text", path)
 	}
 	return string(data), nil
+}
+
+// pdfText extracts a PDF's text with poppler's pdftotext. The document goes in
+// on stdin, so no file name reaches the command line.
+func pdfText(data []byte) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "pdftotext", "-enc", "UTF-8", "-", "-")
+	cmd.Stdin = bytes.NewReader(data)
+	var out, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := cmd.Run(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return "", errors.New("pdftotext is not installed (package poppler-utils, or poppler on macOS)")
+		}
+		return "", fmt.Errorf("pdftotext: %w: %s", err, sanitizeForTerminal(strings.TrimSpace(stderr.String())))
+	}
+	text := strings.TrimSpace(out.String())
+	if text == "" {
+		return "", errors.New("the PDF has no text layer (is it a scan?)")
+	}
+	return text, nil
 }
 
 func looksTextual(data []byte) bool {
