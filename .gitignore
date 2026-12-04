@@ -2,3 +2,4 @@
 /grease-out/
 *.eml
 /dist/
+/coverage.out

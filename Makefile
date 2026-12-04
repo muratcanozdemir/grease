@@ -21,7 +21,7 @@ all: check build
 # --- local quality bar (mirrors CI) ---------------------------------------
 
 .PHONY: check
-check: fmt-check vet test audit
+check: fmt-check vet fix-check test audit
 
 .PHONY: fmt
 fmt:
@@ -38,14 +38,26 @@ fmt-check:
 vet:
 	go vet ./...
 
+.PHONY: fix
+fix:
+	go fix ./...
+
+.PHONY: fix-check
+fix-check:
+	@diff="$$(go fix -diff ./...)"; \
+	if [ -n "$$diff" ]; then echo "$$diff"; echo "run 'make fix'"; exit 1; fi
+
+.PHONY: lint
+lint:
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
+
 .PHONY: test
 test:
 	go test -race -count=1 -coverprofile=coverage.out ./...
 	@go tool cover -func=coverage.out | tail -1
 
 .PHONY: audit
-audit:
-	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+audit: lint
 	go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
 # --- build ------------------------------------------------------------------
