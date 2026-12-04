@@ -216,3 +216,30 @@ func TestGuessMIME(t *testing.T) {
 		t.Errorf("guessMIME(noext) = %q", got)
 	}
 }
+
+func TestBuild_DisplayNameCannotAddRecipients(t *testing.T) {
+	const name = "Doe, Jane <evil@x.com>"
+	out, err := Build(Email{ToName: name, ToAddress: "jane@acme.com", Body: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := mail.ReadMessage(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, err := msg.Header.AddressList("To")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(to) != 1 || to[0].Address != "jane@acme.com" || to[0].Name != name {
+		t.Errorf("To = %v", to)
+	}
+}
+
+func TestBuild_RejectsMalformedAddress(t *testing.T) {
+	for _, addr := range []string{"a@x.com, evil@x.com", "Eve <evil@x.com>", "a@x.com>", "not-an-address"} {
+		if _, err := Build(Email{ToAddress: addr, Body: "hi"}); err == nil {
+			t.Errorf("To %q accepted", addr)
+		}
+	}
+}

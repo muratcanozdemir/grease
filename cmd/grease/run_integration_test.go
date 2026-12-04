@@ -116,7 +116,7 @@ func TestRun_HappyPathEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), "To: Ada Lovelace <ada.lovelace@acme.com>") {
+	if !strings.Contains(string(raw), `To: "Ada Lovelace" <ada.lovelace@acme.com>`) {
 		t.Errorf("eml missing expected To header: %s", raw)
 	}
 	if !strings.Contains(string(raw), "Platform Engineer role") {

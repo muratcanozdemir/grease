@@ -280,3 +280,12 @@ func TestLooksTextual(t *testing.T) {
 		t.Error("mostly-control-byte data should not look textual")
 	}
 }
+
+func TestContactOutput_SanitizesEmail(t *testing.T) {
+	c := types.Contact{Email: "a\x1b[2J\u009b@x.com"}
+	for _, got := range []string{contactLine(c), contactLabel(c)} {
+		if strings.ContainsAny(got, "\x1b\u009b") {
+			t.Errorf("control characters survived: %q", got)
+		}
+	}
+}

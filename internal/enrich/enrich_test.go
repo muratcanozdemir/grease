@@ -38,8 +38,11 @@ const validHunterBody = `{
 }`
 
 func TestFindByDomain_ParsesContacts(t *testing.T) {
-	var query string
-	srv := hunterServer(t, http.StatusOK, validHunterBody, &query)
+	var query, auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query, auth = r.URL.RawQuery, r.Header.Get("Authorization")
+		_, _ = io.WriteString(w, validHunterBody)
+	}))
 	defer srv.Close()
 
 	h := &HunterProvider{APIKey: "k", BaseURL: srv.URL, HTTP: srv.Client()}
@@ -48,12 +51,15 @@ func TestFindByDomain_ParsesContacts(t *testing.T) {
 		t.Fatalf("FindByDomain: %v", err)
 	}
 
-	// Query must carry the domain and the key.
+	// The key travels in a header, never in the URL.
 	if !strings.Contains(query, "domain=acme.com") {
 		t.Errorf("query missing domain: %s", query)
 	}
-	if !strings.Contains(query, "api_key=k") {
-		t.Errorf("query missing api_key: %s", query)
+	if strings.Contains(query, "api_key") {
+		t.Errorf("query must not carry the key: %s", query)
+	}
+	if auth != "Bearer k" {
+		t.Errorf("Authorization = %q", auth)
 	}
 
 	if res.Organization.Name != "Acme Payments" {
@@ -243,5 +249,19 @@ func TestFindByDomain_NonSuccessStatusWithoutErrorsArray(t *testing.T) {
 	_, err := h.FindByDomain(context.Background(), "acme.com")
 	if err == nil || !strings.Contains(err.Error(), "500") {
 		t.Errorf("expected status-500 error, got: %v", err)
+	}
+}
+
+func TestFindByDomain_TransportErrorDoesNotLeakKey(t *testing.T) {
+	srv := hunterServer(t, http.StatusOK, validHunterBody, nil)
+	srv.Close() // every request now fails at the transport
+
+	h := &HunterProvider{APIKey: "s3cret-key", BaseURL: srv.URL}
+	_, err := h.FindByDomain(context.Background(), "acme.com")
+	if err == nil {
+		t.Fatal("expected transport error")
+	}
+	if strings.Contains(err.Error(), "s3cret-key") {
+		t.Errorf("error leaks the API key: %v", err)
 	}
 }
