@@ -301,7 +301,7 @@ func selectContacts(r io.Reader, ordered []types.Contact, matchedCount int, dept
 
 	var chosen []types.Contact
 	seen := map[int]bool{}
-	for _, tok := range strings.Split(line, ",") {
+	for tok := range strings.SplitSeq(line, ",") {
 		tok = strings.TrimSpace(tok)
 		if tok == "" {
 			continue

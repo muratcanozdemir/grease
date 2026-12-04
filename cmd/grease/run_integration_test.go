@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,7 +78,7 @@ func TestRun_HappyPathEndToEnd(t *testing.T) {
 	if _, err := w.WriteString("a\n"); err != nil {
 		t.Fatal(err)
 	}
-	w.Close()
+	_ = w.Close()
 
 	if err := run(); err != nil {
 		t.Fatalf("run(): %v", err)
@@ -98,13 +99,7 @@ func TestRun_HappyPathEndToEnd(t *testing.T) {
 		t.Fatalf("wrote %d files (%v), want %d", len(names), names, len(wantAny))
 	}
 	for _, want := range wantAny {
-		found := false
-		for _, got := range names {
-			if got == want {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(names, want)
 		if !found {
 			t.Errorf("expected output file %q, got %v", want, names)
 		}

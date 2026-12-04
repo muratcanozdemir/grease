@@ -125,7 +125,7 @@ func (l *LlamaCpp) do(ctx context.Context, req Request, grammar string) (string,
 	if err != nil {
 		return "", fmt.Errorf("llamacpp: request to %s: %w", url, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
