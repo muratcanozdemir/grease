@@ -15,6 +15,9 @@ linters:
   settings:
     modernize:
       disable: [] # every analyzer, as go fix runs them
+    gosec:
+      excludes:
+        - G304 # CLI reads and writes files the user names on purpose
   exclusions:
     generated: strict
     presets: [comments, std-error-handling]

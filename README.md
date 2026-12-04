@@ -140,6 +140,7 @@ the template.
 | `-domain` | Company domain to find contacts at, e.g. `acme.com` (required) |
 | `-jd` | Job description: raw text, or an `http(s)` URL to a posting (required) |
 | `-resume` | Path to your résumé, attached to each email (required) |
+| `-resume-text` | Plain-text version of the résumé, used for drafting; required if `-resume` is a PDF or `.docx` |
 | `-name` | Your name, used to sign the emails (required) |
 | `-from` | Your email address, used in the `From` header (required) |
 | `-out` | Directory to write `.eml` files into (default `./grease-out`) |
@@ -150,12 +151,11 @@ the template.
 
 ### A note on résumé grounding
 
-The résumé is always attached as-is. For the *drafting* step, a plain-text
-(`.txt`/`.md`) résumé grounds the model directly with your real experience. A PDF
-or `.docx` still attaches correctly, but its bytes aren't useful text for
-grounding — supply a `.txt` version via `-resume` if you want the draft to draw
-on specific résumé details. (Extracting text from PDF/docx is deliberately out of
-scope; it's a separable concern and not what this project is demonstrating.)
+The résumé is always attached as-is. *Drafting* needs its text. A plain-text
+(`.txt`/`.md`) résumé works directly. For a PDF or `.docx`, attach it with
+`-resume` and pass a text version with `-resume-text`; without one, grease stops
+before calling the model or Hunter. (Extracting text from PDF/docx is
+deliberately out of scope.)
 
 ## Architecture
 
