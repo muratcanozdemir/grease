@@ -292,3 +292,15 @@ func TestContactOutput_SanitizesEmail(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectContacts_RepromptsUntilValid(t *testing.T) {
+	ordered := []types.Contact{{Email: "a@x.com"}, {Email: "b@x.com"}}
+	// A typo, an out-of-range number, and "a" with nothing matched.
+	got, err := selectContacts(strings.NewReader("x\n9\na\n2\n"), ordered, 0, types.DeptIT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Email != "b@x.com" {
+		t.Errorf("got %v", got)
+	}
+}

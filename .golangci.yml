@@ -22,6 +22,11 @@ linters:
     generated: strict
     presets: [comments, std-error-handling]
     rules:
+      # -out is the user's own directory; contact-derived file names are
+      # reduced to [a-z0-9-] by emlBaseName.
+      - path: cmd/grease/
+        linters: [gosec]
+        text: G703
       # Test servers and fixtures, not production code paths.
       - path: _test\.go
         linters: [gosec]
