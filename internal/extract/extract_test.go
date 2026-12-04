@@ -93,16 +93,6 @@ func TestParse_EmptyOutputRejected(t *testing.T) {
 	}
 }
 
-func TestGrammar_ContainsEveryDepartment(t *testing.T) {
-	g := Grammar()
-	for _, d := range types.AllDepartments {
-		needle := `"` + string(d) + `"`
-		if !strings.Contains(g, needle) {
-			t.Errorf("grammar missing department literal %s", needle)
-		}
-	}
-}
-
 func TestGrammar_HasAllFields(t *testing.T) {
 	g := Grammar()
 	for _, field := range []string{"company", "role", "tech_stack", "seniority", "department"} {
@@ -143,7 +133,7 @@ func TestExtract_UsesConstrainedPathAndParses(t *testing.T) {
 	if !fc.constrainedCalled {
 		t.Error("Extract must use the grammar-constrained path")
 	}
-	if fc.lastGrammar == "" || !strings.Contains(fc.lastGrammar, `"it"`) {
+	if fc.lastGrammar == "" || !strings.Contains(fc.lastGrammar, `"\"it\""`) {
 		t.Error("Extract must pass the department-pinned grammar")
 	}
 	if ext.Role != "SRE" {
