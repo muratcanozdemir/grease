@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/muratcanozdemir/grease/compare/v0.2.0...v0.2.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* build with Go 1.26.12 for standard library security fixes ([d7fb4f9](https://github.com/muratcanozdemir/grease/commit/d7fb4f999099c09d81dcb60337d649673b6889b3))
+* build with Go 1.26.12 for standard library security fixes ([44d653e](https://github.com/muratcanozdemir/grease/commit/44d653e256946c5f7c6f9427110cd04c696b174a))
+
 ## [0.2.0](https://github.com/muratcanozdemir/grease/compare/v0.1.0...v0.2.0) (2026-12-04)
 
 
